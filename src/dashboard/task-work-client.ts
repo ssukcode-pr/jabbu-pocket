@@ -230,6 +230,7 @@ const taskWork = (() => {
 			mine.source.addEventListener("live", (event) => {
 				// A closed detail panel keeps no stream open.
 				if (work !== mine || !head.isConnected || !document.body.classList.contains("detail-open")) return stop();
+				mine.errs = 0;
 				const body = JSON.parse(event.data);
 				const ended = mine.live !== "" && !(body && body.live);
 				mine.live = renderLiveTurn(body && body.live ? body.live : null, renderMarkdown, { error: body && body.error ? body.error : "" });
@@ -237,6 +238,14 @@ const taskWork = (() => {
 				if (ended) load(mine);
 				paint();
 			});
+			mine.source.onerror = () => {
+				mine.errs = (mine.errs || 0) + 1;
+				if (mine.errs < 3) return;
+				mine.source.close();
+				mine.live = '<p class="block-note">실시간 연결이 끊겼어요. 다시 연결해 주세요.</p>';
+				mine.liveSeq += 1;
+				paint();
+			};
 		} else if (!running && work.source) {
 			work.source.close();
 			work.source = null;

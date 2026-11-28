@@ -18,6 +18,7 @@ export const CHAT_SCRIPT = `(() => {
   let searchQuery = "";
   let es = null;
   let loadGen = 0;
+  let sseErrs = 0;
   let seenThreadIds = new Set(threadMessages.map((m) => m.id));
   const queues = { main: { files: [], uploading: 0, sending: false }, thread: { files: [], uploading: 0, sending: false } };
   const $ = (id) => document.getElementById(id);
@@ -38,8 +39,7 @@ export const CHAT_SCRIPT = `(() => {
   const setErr = (scope, msg) => {
     const el = scopes[scope].err;
     if (!el) return;
-    el.textContent = msg || "";
-    el.hidden = !msg;
+    el.textContent = msg || ""; el.hidden = !msg;
   };
   /** A failed request shows one fixed Korean line; the raw failure goes to the console, never the screen. */
   const showErr = (scope, err, line) => {
@@ -47,6 +47,7 @@ export const CHAT_SCRIPT = `(() => {
     setErr(scope, line);
   };
   const setSseState = (live) => {
+    if (live) sseErrs = 0;
     if (!sseEl) return;
     sseEl.className = "wc-sig wc-sig-sse " + (live ? "is-live" : "is-wait");
     if (sseEl.lastElementChild) sseEl.lastElementChild.textContent = live ? "실시간" : "재연결";
@@ -58,14 +59,11 @@ export const CHAT_SCRIPT = `(() => {
     const parts = ["?view=chat", botQs()];
     if (activeConv) parts.push("c=" + encodeURIComponent(activeConv));
     if (activeThread) parts.push("t=" + encodeURIComponent(activeThread));
-    const url = parts.join("&");
-    if (replace) history.replaceState(null, "", url);
-    else history.pushState(null, "", url);
+    const url = parts.join("&"); if (replace) history.replaceState(null, "", url); else history.pushState(null, "", url);
   };
 
   const threadMap = () => {
-    const map = new Map();
-    for (const t of threads) if (t.parentMessageId) map.set(t.parentMessageId, t);
+    const map = new Map(); for (const t of threads) if (t.parentMessageId) map.set(t.parentMessageId, t);
     return map;
   };
 
@@ -96,8 +94,7 @@ export const CHAT_SCRIPT = `(() => {
 
   const apiGet = async (path) => {
     const res = await fetch(path, { credentials: "same-origin", cache: "no-store" });
-    const hdr = res.headers.get("x-jabbu-csrf");
-    if (hdr) csrfToken = hdr;
+    const hdr = res.headers.get("x-jabbu-csrf"); if (hdr) csrfToken = hdr;
     if (!res.ok) throw new Error("HTTP " + res.status);
     return res.json();
   };
@@ -128,6 +125,7 @@ export const CHAT_SCRIPT = `(() => {
 
   const openStream = () => {
     if (es) { es.close(); es = null; }
+    setErr("main", "");
     if (!activeConv) { setSseState(false); return; }
     let maxId = 0, maxEdited = 0;
     for (const m of [...messages, ...threadMessages]) {
@@ -136,7 +134,13 @@ export const CHAT_SCRIPT = `(() => {
     }
     es = new EventSource("api/web/stream?" + botQs() + "&c=" + encodeURIComponent(activeConv) + "&after=" + maxId + "&afterEdited=" + maxEdited);
     es.onopen = () => setSseState(true);
-    es.onerror = () => setSseState(false);
+    es.onerror = () => {
+      setSseState(false);
+      if (++sseErrs < 3) return;
+      es.close();
+      es = null;
+      setErr("main", "실시간 연결이 끊겼어요. 표시를 눌러 다시 연결해 주세요.");
+    };
     es.addEventListener("messages", (ev) => {
       setSseState(true);
       const list = Array.isArray(JSON.parse(ev.data).messages) ? JSON.parse(ev.data).messages : [];
@@ -363,6 +367,9 @@ export const CHAT_SCRIPT = `(() => {
     const next = cur === "dark" ? "light" : cur === "light" ? "" : "dark";
     if (next) localStorage.setItem("jabbu_chat_theme", next); else localStorage.removeItem("jabbu_chat_theme");
     applyThemeUi(next, $("wc-theme"));
+  });
+  sseEl?.addEventListener("click", () => {
+    if (!es) openStream();
   });
   document.addEventListener("keydown", (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(); }

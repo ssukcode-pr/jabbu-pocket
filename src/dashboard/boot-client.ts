@@ -702,6 +702,7 @@ export const BOOT_CLIENT = `${TASK_WORK_CLIENT}${CLIENT_UI_HELPERS}${UX_CLIENT}f
 		const next = body && body.live ? body.live : null;
 		const prev = liveView;
 		liveError = body && body.error ? body.error : "";
+		if (liveFail.startsWith("실시간 연결")) liveFail = "";
 		liveView = next;
 		liveAt = Date.now();
 		if (prev && !liveError && (next === null || (next.seq > prev.seq && wrote(prev) && !wrote(next)))) {
@@ -738,6 +739,9 @@ export const BOOT_CLIENT = `${TASK_WORK_CLIENT}${CLIENT_UI_HELPERS}${UX_CLIENT}f
 		if (want === null) return;
 		liveSource = new EventSource("api/thread/live/events?origin=" + encodeURIComponent(want));
 		liveSource.addEventListener("live", (event) => onLive(JSON.parse(event.data)));
+		liveSource.onerror = () => {
+			liveFail = "실시간 연결이 끊겼어요. 다시 연결해 주세요.";
+		};
 	}
 	async function loadPlan() {
 		const mine = generation;
@@ -1453,7 +1457,7 @@ export const BOOT_CLIENT = `${TASK_WORK_CLIENT}${CLIENT_UI_HELPERS}${UX_CLIENT}f
 	// One clock for the waterfall and the live block's tool ages (no timer of its own).
 	setInterval(() => {
 		trace.tick();
-		if (liveView && liveView.running.length > 0) drawLive();
+		if (liveFail || (liveView && liveView.running.length > 0)) drawLive();
 	}, 1000);
 	if (boardOn) {
 		const events = new EventSource("api/board/events");
