@@ -900,9 +900,8 @@ export class MonitorLedger {
 	}
 
 	/**
-	 * dispatched|authored -> failed (retry after the backoff) or failed_no_retry once the retries are spent; `retry: false` (a
-	 * cron command) ends it as failed_no_retry on the first failure. An `authored` event fails the same way when its
-	 * report had nowhere to go (no owner home): the retry re-runs the turn, the terminal failure posts the notice.
+	 * dispatched|authored -> failed (retry after the backoff) or failed_no_retry once the retries are spent; `retry: false` ends it on the first failure.
+	 * An `authored` event fails the same way when its report had nowhere to go (no owner home): the retry re-runs the turn, the terminal failure posts the notice.
 	 */
 	settleFailed(eventId: number, error: string, options: { retry?: boolean } = {}): SettleFailure | undefined {
 		const settled = this.#db.transaction((): SettleFailure | undefined => {
