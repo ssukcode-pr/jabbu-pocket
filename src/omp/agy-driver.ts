@@ -236,6 +236,11 @@ export class AgyOmpDriver implements OmpSessionDriver {
 		this.#dropSession(false);
 		this.#switchedBeforePrompt = false;
 		if (this.#client) await this.#spawn(undefined, "new session");
+		else {
+			// No live child, so no #launch runs to clear them: drop the transcript and open tools.
+			this.#entries = [];
+			this.#tools.clear();
+		}
 		return { cancelled: false };
 	}
 
@@ -365,11 +370,9 @@ export class AgyOmpDriver implements OmpSessionDriver {
 		this.#started = false;
 		this.#toolKeepalive.clear();
 		const turn = this.#turn;
-		if (turn !== undefined) {
-			turn.finished = true;
-			turn.promptReplied.resolve();
-			turn.settled.resolve();
-		}
+		if (turn !== undefined) turn.finished = true;
+		turn?.promptReplied.resolve();
+		turn?.settled.resolve();
 		noteDroppedSteers(this.#options, "agy.acp.stop_steers_dropped", turn, this.#queued);
 		this.#turn = undefined;
 		this.#queued = [];
@@ -694,16 +697,16 @@ export class AgyOmpDriver implements OmpSessionDriver {
 		this.#entries.push({ id: `ag-${++this.#entrySeq}`, type: "message", message: { role: "user", content: entry } });
 		const prompt: Array<Record<string, unknown>> = [{ type: "text", text }];
 		const { inboundRoot, log, originKey } = this.#options;
-		if (!this.#imageInput || inboundRoot === undefined) this.#request(client, turn, prompt);
-		else
-			void promptImageBlocks(text, inboundRoot, log, originKey).then((images) => {
-				if (this.#turn !== turn) return;
-				if (!turn.abortRequested) return this.#request(client, turn, [...prompt, ...images]);
-				this.#abortTurn(turn);
-			});
+		if (!this.#imageInput || inboundRoot === undefined) return void this.#request(client, turn, prompt);
+		void promptImageBlocks(text, inboundRoot, log, originKey).then((images) => {
+			if (this.#turn !== turn) return;
+			if (!turn.abortRequested) return this.#request(client, turn, [...prompt, ...images]);
+			this.#abortTurn(turn);
+		});
 	}
 
 	#request(client: AgyAcpClient, turn: PendingTurn, prompt: Array<Record<string, unknown>>): void {
+		this.#usageUpdatedThisTurn = false; // each session/prompt gets its own usage window
 		resetTurnText(turn);
 		turn.promptReplied = Promise.withResolvers<void>();
 		client.request("session/prompt", { sessionId: this.#sessionId, prompt }).then(
