@@ -2569,6 +2569,42 @@ describe("conversation thread state word", () => {
 		expect(renamed()).toHaveLength(3);
 	});
 
+	test("a [waiting] rename still parked on a 429 is recomputed when the row closes: [done], not a stale [waiting]", async () => {
+		let open = 1;
+		const { made, advance } = await tickingAdapter({ openFollowups: () => open });
+		const root = message(`<@${BOT}> 배포 순서 정리해줘`);
+		await transport.emitMessage(root);
+		const threadRef = `${CH}:${root.id}`;
+		const origin = `discord/ch/${CH}/t/${root.id}`;
+		transport.failNext.patchChannel = [new DiscordRateLimitedError(30_000)];
+		await made.finishStatus(threadRef, origin, "done", "update"); // waiting: refused, the title is still [working]
+		expect(renamed().map((call) => call.name)).toEqual(["[waiting] 배포 순서 정리해줘"]);
+		// The job's inject closes the row before the parked rename may be retried.
+		open = 0;
+		await made.settleThread(threadRef);
+		advance(30_001);
+		await made.tick();
+		expect(renamed().at(-1)?.name).toBe("[done] 배포 순서 정리해줘");
+	});
+
+	test("a settle while a turn's [working] rename is parked on a 429 leaves that turn's word alone", async () => {
+		let open = 1;
+		const { made, advance } = await tickingAdapter({ openFollowups: () => open });
+		const root = message(`<@${BOT}> 배포 순서 정리해줘`);
+		await transport.emitMessage(root);
+		const threadRef = `${CH}:${root.id}`;
+		const origin = `discord/ch/${CH}/t/${root.id}`;
+		await made.finishStatus(threadRef, origin, "done", "update"); // the title is [waiting] now
+		transport.failNext.patchChannel = [new DiscordRateLimitedError(30_000)];
+		await transport.emitMessage(message("이어서", { channel_id: root.id })); // working: refused, parked behind the display
+		// The last row closes while that turn runs: its end decides the word, not this close.
+		open = 0;
+		await made.settleThread(threadRef);
+		advance(30_001);
+		await made.tick();
+		expect(renamed().at(-1)?.name).toBe("[working] 배포 순서 정리해줘");
+	});
+
 	test("a thread an open lane or [TASK] owns keeps its title whatever follow-ups are open", async () => {
 		const { made } = await tickingAdapter({ isManagedThread: () => true, openFollowups: () => 2 });
 		const root = message(`<@${BOT}> 배포 순서 정리해줘`);

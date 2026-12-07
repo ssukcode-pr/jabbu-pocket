@@ -35,6 +35,8 @@ export class ChatThreadStatus {
 	readonly #current = new Map<string, ChatWord>();
 	readonly #pending = new Map<string, PendingThreadWord>();
 	readonly #inFlight = new Set<string>();
+	/** The word `#apply` is renaming to right now: a settle reads it like a parked word (the display lags behind it). */
+	readonly #applying = new Map<string, ChatWord>();
 
 	constructor(
 		port: StatusPort,
@@ -98,13 +100,22 @@ export class ChatThreadStatus {
 	 * A follow-up closed or expired while no turn of the thread runs (a restart may have emptied the channel cache):
 	 * the thread is read first, and only a displayed `[waiting]` is moved on to what the open rows now say. A thread
 	 * showing `[working]` is left to its turn's finish. Never throws.
+	 *
+	 * A word still parked on a rate limit (or in flight) is what the thread will show next, so it decides instead of
+	 * the display: one computed before this close is recomputed from the rows. A parked `[working]` means a turn
+	 * started since (the title has not caught up yet) and its own end sets the word — settling must not write `[done]`
+	 * over a running turn.
 	 */
 	async settle(threadRef: string): Promise<void> {
 		const parsed = parseThreadRef(threadRef);
 		if (parsed === undefined || parsed.threadTs === TOP_LEVEL_TS) return;
 		try {
-			const info = await this.#port.channelInfo(parsed.threadTs);
-			if (info?.name === undefined || !info.name.startsWith("[waiting] ")) return;
+			const parked = this.#pending.get(threadRef)?.word ?? this.#applying.get(threadRef);
+			if (parked === "working") return;
+			if (parked === undefined) {
+				const info = await this.#port.channelInfo(parsed.threadTs);
+				if (info?.name === undefined || !info.name.startsWith("[waiting] ")) return;
+			}
 			await this.set(threadRef, parsed.channel, parsed.threadTs, this.#restWord(threadRef));
 		} catch (error) {
 			this.#log.warn("chat_thread_settle_failed", { thread: threadRef, error: String(error) });
@@ -139,6 +150,7 @@ export class ChatThreadStatus {
 					this.#pending.delete(threadRef);
 					return;
 				}
+				this.#applying.set(threadRef, word);
 				try {
 					await this.#port.setThreadStatus(
 						{ platform: "discord", conversationId: channel, messageId: root, threadId: root },
@@ -185,6 +197,7 @@ export class ChatThreadStatus {
 				word = queued.word;
 			}
 		} finally {
+			this.#applying.delete(threadRef);
 			this.#inFlight.delete(threadRef);
 		}
 	}
