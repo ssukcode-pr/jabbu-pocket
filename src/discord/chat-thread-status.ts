@@ -97,14 +97,13 @@ export class ChatThreadStatus {
 	}
 
 	/**
-	 * A follow-up closed or expired while no turn of the thread runs (a restart may have emptied the channel cache):
-	 * the thread is read first, and only a displayed `[waiting]` is moved on to what the open rows now say. A thread
-	 * showing `[working]` is left to its turn's finish. Never throws.
+	 * A follow-up closed or expired while no turn of the thread runs: only a waiting title is moved on to what the open
+	 * rows now say, and a thread whose turn runs is left to that turn's finish. Never throws.
 	 *
-	 * A word still parked on a rate limit (or in flight) is what the thread will show next, so it decides instead of
-	 * the display: one computed before this close is recomputed from the rows. A parked `[working]` means a turn
-	 * started since (the title has not caught up yet) and its own end sets the word — settling must not write `[done]`
-	 * over a running turn.
+	 * What the thread will show next decides, not the display: a word parked on a rate limit (`#pending`) or in flight
+	 * (`#applying`) was computed before this close, so it is recomputed from the rows — except `[working]`, which means
+	 * a turn started since (the title has not caught up) and whose end sets the word. Settling must not write `[done]`
+	 * over a running turn. With nothing parked the display is read from the platform (a restart starts with empty maps).
 	 */
 	async settle(threadRef: string): Promise<void> {
 		const parsed = parseThreadRef(threadRef);
